@@ -769,29 +769,10 @@ def proteinlist_get_logic(neo4j_instance, page: str, total_pages: str, proteins_
 
     skiprows = intpage * int(proteins_per_page)
 
-    starts_with_clause = ''
-    if starts_with != '':
-        # Symbols will not be available until the UNIPROTKB ETL bug with synonyms with parentheses is fixed.
-        # Escape apostrophes and double quotes.
-        starts_with = starts_with.replace("'", "\'").replace('"', "\'")
-        starts_with_clause = f' AND (toLower(id) STARTS WITH "{starts_with.lower()}" ' \
-                             f' OR toLower(map["entry_name"][0]) STARTS WITH "{starts_with.lower()}" ' \
-                             f' OR toLower(map["recommended_name"][0]) STARTS WITH "{starts_with.lower()}" )' \
-                             f'OR ANY (n in map[\'synonyms\'] WHERE n.name STARTS WITH \'{starts_with}\')'
-    querytxt = querytxt.replace('$starts_with_clause', starts_with_clause)
-    querytxt = querytxt.replace('$skiprows', str(skiprows))
-    querytxt = querytxt.replace('$limitrows', str(proteins_per_page))
-
-    # If the starts_with parameter is specified, indicate in the response that the search is case-insensitive.
-    if starts_with != '':
-        starts_with = f'{starts_with} (case-insensitive)'
-
-    # Filter on organism.
-    if organism == 'all':
-        organism_filter = ''
-    else:
-        organism_filter = f' AND map["entry_name"][0] CONTAINS "_{organism.upper()}"'
-    querytxt = querytxt.replace('$organism_filter', organism_filter)
+    params = {"organism_filter": organism,
+              "starts_with_clause": starts_with,
+              "skiprows": int(skiprows),
+              "limitrows": int(proteins_per_page)}
 
     # Set timeout for query based on value in app.cfg.
     query = neo4j.Query(text=querytxt, timeout=neo4j_instance.timeout)
@@ -799,7 +780,7 @@ def proteinlist_get_logic(neo4j_instance, page: str, total_pages: str, proteins_
     with neo4j_instance.driver.session() as session:
         # Execute Cypher query.
         try:
-            recds: neo4j.Result = session.run(query)
+            recds: neo4j.Result = session.run(query,**params)
 
             proteins = []
             # Build the list of gene details for this page.
@@ -814,6 +795,9 @@ def proteinlist_get_logic(neo4j_instance, page: str, total_pages: str, proteins_
                 except KeyError:
                     pass
 
+            # If the starts_with parameter is specified, indicate in the response that the search is case-insensitive.
+            if starts_with != '':
+                starts_with = f'{starts_with} (case-insensitive)'
             proteinlist = {
                 "pagination": {
                     "page": page,
@@ -848,33 +832,17 @@ def proteinlist_count_get_logic(neo4j_instance, starts_with: str, organism: str)
     # Load annotated Cypher query from the cypher directory.
     queryfile = 'proteinslist_count.cypher'
     querytxt = loadquerystring(queryfile)
-    starts_with_clause = ''
-    if starts_with != '':
-        # Check for recommended_name, entry_name, or one of the list of symbols.
-        # (Symbols will not be available until the UNIPROTKB ETL bug with synonyms with parentheses is fixed.)
-        # Escape apostrophes and double quotes.
-        starts_with = starts_with.replace("'", "\'").replace('"', "\'")
-        starts_with_clause = f' AND (toLower(id) STARTS WITH "{starts_with.lower()}" ' \
-                             f' OR toLower(map["entry_name"][0]) STARTS WITH "{starts_with.lower()}" ' \
-                             f' OR toLower(map["recommended_name"][0]) STARTS WITH "{starts_with.lower()}") ' \
-                             f' OR ANY (n in map["synonyms"] WHERE n[0].name STARTS WITH "{starts_with.lower()}")'
-
-    querytxt = querytxt.replace('$starts_with_clause', starts_with_clause)
-
-    # Filter on organism.
-    if organism == 'all':
-        organism_filter = ''
-    else:
-        organism_filter = f' AND map["entry_name"][0] CONTAINS "_{organism.upper()}"'
-    querytxt = querytxt.replace('$organism_filter', organism_filter)
 
     # Set timeout for query based on value in app.cfg.
+    params={"organism_filter":organism,
+            "starts_with_clause":starts_with}
     query = neo4j.Query(text=querytxt, timeout=neo4j_instance.timeout)
+
 
     with neo4j_instance.driver.session() as session:
         # Execute Cypher query.
         try:
-            recds: neo4j.Result = session.run(query)
+            recds: neo4j.Result = session.run(query,**params)
 
             for record in recds:
                 try:
